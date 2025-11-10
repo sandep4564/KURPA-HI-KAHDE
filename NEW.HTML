@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kurpa Bird 🐦</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: linear-gradient(#70c5ce, #a0e9ff);
+    height: 100vh;
+    font-family: sans-serif;
+    user-select: none;
+  }
+  canvas {
+    border-radius: 10px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+  }
+  /* 🟢 Play Button Style */
+  #playBtn {
+    position: absolute;
+    top: 60%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #00c853;
+    color: white;
+    font-size: 22px;
+    font-weight: bold;
+    padding: 15px 35px;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+    transition: 0.2s;
+    display: none;
+  }
+  #playBtn:hover {
+    background: #009624;
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="480" height="640"></canvas>
+<button id="playBtn">▶️ Play</button>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const playBtn = document.getElementById("playBtn");
+const W = canvas.width;
+const H = canvas.height;
+
+// Game variables
+let bird = { x: 80, y: H/2, vy: 0, w: 80, h: 80 };
+let gravity = 0.5;
+let jump = -8;
+let pipes = [];
+let frame = 0;
+let score = 0;
+let highScore = 0;
+let playing = false;
+let gameOver = false;
+let started = false; // for welcome screen
+let pipeGap = 280;
+let pipeWidth = 100;
+let bgX = 0;
+const totalPipes = 5;
+
+// Images
+const bgImg = new Image();
+bgImg.src = "https://i.postimg.cc/JzjdXf36/Flappy-Bird-Wallpapers-Top-Free-Flappy-Bird-Backgrounds-Wallpaperaccess-D95.jpg";
+const birdImg = new Image();
+birdImg.src = "https://i.postimg.cc/MG1GBpXc/Picsart-25-11-10-20-17-17-751-removebg-preview.png";
+const pipeImg = new Image();
+pipeImg.src = "https://i.postimg.cc/gjqHjpbR/wooden-handle-agriculture-fawda-500x500-removebg-preview.png";
+
+// Sounds
+const jumpSound = new Audio("https://audio.jukehost.co.uk/q2QDm0iqVKYPpa8k8x2je8nCOr6WFOXl");
+const pointSound = new Audio("");
+const hitSound = new Audio("https://audio.jukehost.co.uk/1XTLPkXjqPNHK8QLnbgCNK9rGApR1bH6");
+const winSound = new Audio("https://audio.jukehost.co.uk/kPOx6enBgAt8Qc79PEAlLnJum9oQ0pQV");
+
+function sfxJump(){ jumpSound.currentTime=0; jumpSound.play(); }
+function sfxPoint(){ pointSound.currentTime=0; pointSound.play(); }
+function sfxHit(){ hitSound.currentTime=0; hitSound.play(); }
+function sfxWin(){ winSound.currentTime=0; winSound.play(); }
+
+function reset(){
+  bird = { x: 80, y: H/2, vy: 0, w: 80, h: 80 };
+  pipes = [];
+  frame = 0;
+  score = 0;
+  playing = false;
+  gameOver = false;
+}
+
+function makePipe(){
+  const minH = 60;
+  const maxH = H - pipeGap - 140;
+  const top = Math.floor(Math.random() * (maxH - minH) + minH);
+  pipes.push({ x: W, top });
+}
+
+function draw(){
+  // background
+  bgX -= 1.2;
+  if(bgX <= -W) bgX = 0;
+  ctx.drawImage(bgImg, bgX, 0, W, H);
+  ctx.drawImage(bgImg, bgX + W, 0, W, H);
+
+  // ground
+  ctx.fillStyle = "#ded895";
+  ctx.fillRect(0, H - 60, W, 60);
+
+  // pipes
+  pipes.forEach(p => {
+    const bottomY = p.top + pipeGap;
+    ctx.drawImage(pipeImg, p.x, 0, pipeWidth, p.top);
+    ctx.save();
+    ctx.scale(1, -1);
+    ctx.drawImage(pipeImg, p.x, -bottomY - pipeWidth, pipeWidth, pipeWidth);
+    ctx.restore();
+  });
+
+  // bird
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(bird.vy / 15);
+  ctx.drawImage(birdImg, -bird.w/2, -bird.h/2, bird.w, bird.h);
+  ctx.restore();
+
+  // score text
+  ctx.fillStyle = "#083542";
+  ctx.font = "24px Arial";
+  ctx.fillText("Score: " + score, 20, 40);
+  ctx.fillText("Best: " + highScore, W - 130, 40);
+
+  // 🆕 Welcome screen
+  if(!started){
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.fillRect(40, H/2 - 100, W - 80, 180);
+    ctx.fillStyle = "#083542";
+    ctx.font = "30px Arial";
+    ctx.fillText("Welcome to Kurpa Bird 🐦", 55, H/2 - 40);
+    ctx.font = "22px Arial";
+    ctx.fillText("Click Play to Begin!", 150, H/2 + 10);
+    playBtn.style.display = "block";
+    return;
+  } else {
+    playBtn.style.display = "none";
+  }
+
+  // 🧩 Start hint
+  if(!playing && !gameOver && started){
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.fillRect(60, H/2 - 60, W - 120, 120);
+    ctx.fillStyle = "#083542";
+    ctx.font = "22px Arial";
+    ctx.fillText("Press SPACE / TAP to Fly", 100, H/2);
+  }
+
+  // 🏁 Win screen
+  if(gameOver){
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = "white";
+    ctx.font = "32px Arial";
+    ctx.fillText("🎉 You Win!", W/2 - 90, H/2 - 30);
+    ctx.font = "24px Arial";
+    ctx.fillText("Score: " + score, W/2 - 50, H/2 + 10);
+    ctx.fillText("Press SPACE to Restart", W/2 - 130, H/2 + 60);
+  }
+}
+
+function update(){
+  if(playing && !gameOver){
+    frame++;
+    bird.vy += gravity;
+    bird.y += bird.vy;
+    pipes.forEach(p => p.x -= 3);
+    pipes = pipes.filter(p => p.x > -pipeWidth);
+
+    if(frame % 100 === 0 && pipes.length < totalPipes) makePipe();
+
+    // collisions
+    pipes.forEach(p => {
+      if(bird.x + bird.w/2 > p.x && bird.x - bird.w/2 < p.x + pipeWidth){
+        if(bird.y - bird.h/2 < p.top || bird.y + bird.h/2 > p.top + pipeGap){
+          playing = false;
+          sfxHit();
+        }
+      }
+    });
+
+    if(bird.y + bird.h/2 >= H - 60 || bird.y - bird.h/2 < 0){
+      playing = false;
+      sfxHit();
+    }
+
+    pipes.forEach(p => {
+      if(!p.passed && p.x + pipeWidth < bird.x){
+        p.passed = true;
+        score++;
+        sfxPoint();
+        if(score >= totalPipes){
+          playing = false;
+          gameOver = true;
+          sfxWin();
+        }
+      }
+    });
+  }
+}
+
+function flap(){
+  if(!started){
+    started = true;
+    playing = false;
+    return;
+  }
+  if(gameOver){
+    reset();
+    started = true;
+    return;
+  }
+  if(!playing){
+    reset();
+    started = true;
+    playing = true;
+    makePipe();
+  }
+  bird.vy = jump;
+  sfxJump();
+}
+
+// Play button click
+playBtn.addEventListener("click", () => {
+  started = true;
+  playBtn.style.display = "none";
+});
+
+window.addEventListener("keydown", e => {
+  if(e.code === "Space") flap();
+});
+canvas.addEventListener("mousedown", flap);
+canvas.addEventListener("touchstart", flap);
+
+function loop(){
+  update();
+  draw();
+  if(!playing && score > highScore) highScore = score;
+  requestAnimationFrame(loop);
+}
+reset();
+loop();
+</script>
+</body>
+</html>
